@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VapeForge — fiktiv webshop</title>
+
+  <!-- Googles typsnitt (Inter för brödtext, Space Grotesk för rubriker). -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="styles.css" />
+
+  <!-- Bibliotek från CDN: React, ReactDOM, Babel (för JSX utan byggsteg) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+
+  <!-- Supabase JS-bibliotek (pratar med din databas) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+
+  <!-- Datalager — pratar nu med Supabase istället för localStorage.
+       (products.js/store.js används inte längre här, men ligger kvar
+       i mappen om du någon gång vill gå tillbaka till det enklare,
+       lokala sättet att spara data.) -->
+  <script src="supabase-client.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react">
+    const { useState, useMemo, useEffect } = React;
+
+    // ÄNDRA HÄR om du vill ändra fraktregeln.
+    const FREE_SHIPPING_FROM = 500;
+    const SHIPPING_COST = 49;
+    const CURRENCY = "kr";
+
+    const CATEGORIES = [
+      { key: "all", label: "Alla" },
+      { key: "e-liquid", label: "E-vätska" },
+      { key: "kit", label: "Kit" },
+      { key: "accessory", label: "Tillbehör" },
+    ];
+
+    const CATEGORY_GLYPH = {
+      "e-liquid": "🧪",
+      kit: "🔋",
+      accessory: "🔧",
+    };
+
+    // Lägg till/ändra sorteringsalternativ i butiken här.
+    const SORT_OPTIONS = [
+      { key: "default", label: "Standard" },
+      { key: "price-asc", label: "Pris: lågt till högt" },
+      { key: "price-desc", label: "Pris: högt till lågt" },
+      { key: "rating-desc", label: "Betyg: högst först" },
+      { key: "name-asc", label: "Namn: A–Ö" },
+    ];
+
+    function sortProducts(products, sortKey) {
+      const list = [...products];
+      switch (sortKey) {
+        case "price-asc":
+          return list.sort((a, b) => a.price - b.price);
+        case "price-desc":
+          return list.sort((a, b) => b.price - a.price);
+        case "rating-desc":
+          return list.sort((a, b) => b.rating - a.rating);
+        case "name-asc":
+          return list.sort((a, b) => a.name.localeCompare(b.name, "sv"));
+        default:
+          return list;
+      }
+    }
+
+    function formatPrice(n) {
+      return `${n} ${CURRENCY}`;
+    }
+
+    function Stars({ rating }) {
+      const full = Math.round(rating);
+      return (
+        <span>
+          {"★".repeat(full)}
+          {"☆".repeat(5 - full)}
+        </span>
+      );
+    }
+
+    function Header({ page, goTo, cartCount, settings }) {
+      return (
+        <header className="site-header">
+          <div className="age-strip">
+            18+ — Den här sidan är en fiktiv övningssida och säljer inga riktiga produkter.
+          </div>
+          <div className="header-inner">
+            <button className="logo" onClick={() => goTo("home")}>
+              <span className="logo-mark" />
+              {settings.shopName}
+            </button>
+            <ul className="nav-links">
+              <li>
+                <button className={page === "home" ? "active" : ""} onClick={() => goTo("home")}>
+                  Hem
+                </button>
+              </li>
+              <li>
+                <button className={page === "shop" ? "active" : ""} onClick={() => goTo("shop")}>
+                  Butik
+                </button>
+              </li>
+            </ul>
+            <button className="cart-button" onClick={() => goTo("cart")}>
+              🛒 Kundvagn
+              {cartCount > 0 && <span className="cart-count">{cartCount}</span>}
+            </button>
+          </div>
+        </header>
+      );
+    }
+
+    function ProductCard({ product, onOpen, onAdd }) {
+      return (
+        <div className="product-card">
+          <button
+            className="product-media"
+            style={{
+              background: `linear-gradient(135deg, ${product.gradientFrom}, ${product.gradientTo})`,
+              border: "none",
+              width: "100%",
+            }}
+            onClick={() => onOpen(product.id)}
+          >
+            {product.badge && <span className="product-badge">{product.badge}</span>}
+            <span className="product-media-glyph">{CATEGORY_GLYPH[product.category] || "✨"}</span>
+          </button>
+          <div className="product-body">
+            <span className="product-brand">{product.brand}</span>
+            <button
+              className="product-name"
+              style={{ background: "none", border: "none", color: "inherit", padding: 0, textAlign: "left" }}
+              onClick={() => onOpen(product.id)}
+            >
+              {product.name}
+            </button>
+            <span className="product-tagline">{product.tagline}</span>
+            <span className="product-rating">
+              <Stars rating={product.rating} /> ({product.reviewCount})
+            </span>
+            <div className="product-footer">
+              <span className="price">{formatPrice(product.price)}</span>
+              {product.inStock ? (
+                <button className="btn-add" onClick={() => onAdd(product.id, 1)}>
+                  Lägg i kundvagn
+                </button>
+              ) : (
+                <button className="btn-add" disabled>
+                  Slut i lager
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function HomePage({ products, settings, goTo, onOpen, onAdd }) {
+      const featured = products.slice(0, 3);
+      return (
+        <>
+          <section className="hero">
+            <span className="hero-eyebrow">Fiktiv övningsbutik — inga riktiga köp</span>
+            <h1>
+              Välkommen till <span>{settings.shopName}</span>
+            </h1>
+            <p>{settings.tagline}</p>
+            <button className="btn-primary" onClick={() => goTo("shop")}>
+              Till butiken →
+            </button>
+          </section>
+
+          <div className="wrap">
+            <div className="section-head">
+              <h2>Utvalda produkter</h2>
+              <button className="btn-secondary" onClick={() => goTo("shop")}>
+                Se alla
+              </button>
+            </div>
+            <div className="product-grid">
+              {featured.map((p) => (
+                <ProductCard key={p.id} product={p} onOpen={onOpen} onAdd={onAdd} />
+              ))}
+            </div>
+          </div>
+        </>
+      );
+    }
+
+    function ShopPage({ products, onOpen, onAdd }) {
+      const [filter, setFilter] = useState("all");
+      const [query, setQuery] = useState("");
+      const [sortKey, setSortKey] = useState("default");
+
+      const visible = useMemo(() => {
+        let list = products;
+        if (filter !== "all") {
+          list = list.filter((p) => p.category === filter);
+        }
+        const q = query.trim().toLowerCase();
+        if (q) {
+          list = list.filter(
+            (p) =>
+              p.name.toLowerCase().includes(q) ||
+              p.brand.toLowerCase().includes(q) ||
+              p.tagline.toLowerCase().includes(q)
+          );
+        }
+        return sortProducts(list, sortKey);
+      }, [filter, query, sortKey, products]);
+
+      return (
+        <div className="wrap">
+          <div className="section-head">
+            <h2>Alla produkter</h2>
+            <div className="filter-row">
+              {CATEGORIES.map((c) => (
+                <button
+                  key={c.key}
+                  className={"filter-chip" + (filter === c.key ? " active" : "")}
+                  onClick={() => setFilter(c.key)}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="shop-toolbar">
+            <input
+              type="search"
+              className="search-input"
+              placeholder="Sök produkt, varumärke eller smak…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <select className="sort-select" value={sortKey} onChange={(e) => setSortKey(e.target.value)}>
+              {SORT_OPTIONS.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {visible.length === 0 ? (
+            <p style={{ color: "var(--fg-muted)", padding: "24px 0" }}>
+              Inga produkter matchade "{query}".
+            </p>
+          ) : (
+            <div className="product-grid">
+              {visible.map((p) => (
+                <ProductCard key={p.id} product={p} onOpen={onOpen} onAdd={onAdd} />
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function ProductPage({ products, productId, goTo, onAdd, onOpen }) {
+      const product = products.find((p) => p.id === productId);
+      const [qty, setQty] = useState(1);
+
+      if (!product) {
+        return (
+          <div className="wrap">
+            <p>Produkten hittades inte.</p>
+            <button className="btn-secondary" onClick={() => goTo("shop")}>
+              Tillbaka till butiken
+            </button>
+          </div>
+        );
+      }
+
+      return (
+        <div className="wrap">
+          <div style={{ paddingTop: 28 }}>
+            <button className="back-link" onClick={() => goTo("shop")}>
+              ← Tillbaka till butiken
+            </button>
+          </div>
+          <div className="product-detail">
+            <div
+              className="detail-media"
+              style={{ background: `linear-gradient(135deg, ${product.gradientFrom}, ${product.gradientTo})` }}
+            >
+              {CATEGORY_GLYPH[product.category] || "✨"}
+            </div>
+            <div>
+              <div className="detail-brand">{product.brand}</div>
+              <h1 className="detail-title">{product.name}</h1>
+              <p className="detail-tagline">{product.tagline}</p>
+              <div className="detail-price">{formatPrice(product.price)}</div>
+
+              <ul className="spec-list">
+                {product.volumeMl != null && (
+                  <li>
+                    <b>Volym</b>
+                    {product.volumeMl} ml
+                  </li>
+                )}
+                {product.nicotineMg != null && (
+                  <li>
+                    <b>Nikotinstyrka</b>
+                    {product.nicotineMg} mg
+                  </li>
+                )}
+                <li>
+                  <b>Betyg</b>
+                  <Stars rating={product.rating} /> ({product.reviewCount})
+                </li>
+                <li>
+                  <b>Lagerstatus</b>
+                  {product.inStock ? "I lager" : "Slut i lager"}
+                </li>
+              </ul>
+
+              <p className="detail-description">{product.description}</p>
+
+              <div className="qty-row">
+                <div className="qty-control">
+                  <button onClick={() => setQty((q) => Math.max(1, q - 1))}>−</button>
+                  <span>{qty}</span>
+                  <button onClick={() => setQty((q) => q + 1)}>+</button>
+                </div>
+                {product.inStock ? (
+                  <button className="btn-primary" onClick={() => onAdd(product.id, qty)}>
+                    Lägg i kundvagn
+                  </button>
+                ) : (
+                  <button className="btn-add" disabled>
+                    Slut i lager
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <ReviewsSection productId={product.id} />
+          <RelatedProducts products={products} current={product} onOpen={onOpen} />
+        </div>
+      );
+    }
+
+    // ====================================================================
+    // RECENSIONER FRÅN BESÖKARE (lagras i Supabase via supabase-client.js,
+    // separat från det fasta betyget ovan som du styr i products/admin)
+    // ====================================================================
+    function ReviewsSection({ productId }) {
+      const [reviews, setReviews] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [name, setName] = useState("");
+      const [rating, setRating] = useState(5);
+      const [text, setText] = useState("");
+      const [sending, setSending] = useState(false);
+
+      async function loadReviews() {
+        setLoading(true);
+        setReviews(await Backend.getReviews(productId));
+        setLoading(false);
+      }
+
+      useEffect(() => {
+        loadReviews();
+      }, [productId]);
+
+      async function submit(e) {
+        e.preventDefault();
+        if (!name.trim() || !text.trim() || sending) return;
+        setSending(true);
+        await Backend.addReview(productId, { name: name.trim(), rating: Number(rating), text: text.trim() });
+        await loadReviews();
+        setName("");
+        setRating(5);
+        setText("");
+        setSending(false);
+      }
+
+      return (
+        <div className="reviews-section">
+          <h2 className="section-title">Recensioner från besökare ({reviews.length})</h2>
+
+          {loading ? (
+            <p style={{ color: "var(--fg-muted)" }}>Laddar recensioner…</p>
+          ) : reviews.length === 0 ? (
+            <p style={{ color: "var(--fg-muted)" }}>Inga recensioner än — bli först med att skriva en!</p>
+          ) : (
+            <div className="review-list">
+              {reviews.map((r) => (
+                <div className="review-card" key={r.id}>
+                  <div className="review-head">
+                    <span className="review-name">{r.name}</span>
+                    <span className="review-stars">
+                      <Stars rating={r.rating} />
+                    </span>
+                  </div>
+                  <p className="review-text">{r.text}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form className="review-form" onSubmit={submit}>
+            <h3>Skriv en recension</h3>
+            <div className="review-form-row">
+              <input
+                placeholder="Ditt namn"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+              <select value={rating} onChange={(e) => setRating(e.target.value)}>
+                {[5, 4, 3, 2, 1].map((n) => (
+                  <option key={n} value={n}>
+                    {n} {n === 1 ? "stjärna" : "stjärnor"}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <textarea
+              placeholder="Vad tyckte du om produkten?"
+              rows="3"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              required
+            />
+            <button type="submit" className="btn-secondary" disabled={sending}>
+              {sending ? "Skickar…" : "Skicka recension"}
+            </button>
+          </form>
+        </div>
+      );
+    }
+
+    // ====================================================================
+    // "DU KANSKE OCKSÅ GILLAR" — relaterade produkter (samma kategori,
+    // fylls ut med andra produkter om det inte finns tre i kategorin)
+    // ====================================================================
+    function RelatedProducts({ products, current, onOpen }) {
+      const sameCategory = products.filter((p) => p.id !== current.id && p.category === current.category);
+      const rest = products.filter((p) => p.id !== current.id && p.category !== current.category);
+      const related = [...sameCategory, ...rest].slice(0, 3);
+
+      if (related.length === 0) return null;
+
+      return (
+        <div className="related-section">
+          <h2 className="section-title">Du kanske också gillar</h2>
+          <div className="product-grid">
+            {related.map((p) => (
+              <button key={p.id} className="related-card" onClick={() => onOpen(p.id)}>
+                <div
+                  className="product-media"
+                  style={{ background: `linear-gradient(135deg, ${p.gradientFrom}, ${p.gradientTo})` }}
+                >
+                  <span className="product-media-glyph">{CATEGORY_GLYPH[p.category] || "✨"}</span>
+                </div>
+                <div className="product-body">
+                  <span className="product-brand">{p.brand}</span>
+                  <span className="product-name">{p.name}</span>
+                  <span className="price">{formatPrice(p.price)}</span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function CartPage({ products, cart, onRemove, onSetQty, goTo, onCheckout, orderPlaced, lastOrder }) {
+      const lines = Object.entries(cart)
+        .map(([id, qty]) => ({ product: products.find((p) => p.id === Number(id)), qty }))
+        .filter((l) => l.product);
+
+      const subtotal = lines.reduce((sum, l) => sum + l.product.price * l.qty, 0);
+      const shipping = subtotal > 0 ? (subtotal >= FREE_SHIPPING_FROM ? 0 : SHIPPING_COST) : 0;
+      const total = subtotal + shipping;
+
+      if (orderPlaced && lastOrder) {
+        return (
+          <div className="wrap">
+            <div className="order-confirm">
+              <div className="check">✓</div>
+              <h2>Tack för din (fiktiva) beställning!</h2>
+              <p style={{ color: "var(--fg-muted)", marginTop: 10 }}>
+                Det här är en övningssida, så ingen riktig betalning har gjorts och inget skickas.
+                Ordernummer: #{lastOrder.id} · Totalt {formatPrice(lastOrder.total)}
+              </p>
+              <button className="btn-primary" onClick={() => goTo("shop")} style={{ marginTop: 24 }}>
+                Fortsätt handla
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      if (lines.length === 0) {
+        return (
+          <div className="wrap">
+            <div className="empty-state">
+              <h2>Din kundvagn är tom</h2>
+              <p>Lägg till några produkter för att komma igång.</p>
+              <button className="btn-primary" onClick={() => goTo("shop")}>
+                Till butiken
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="wrap cart-page">
+          <h2 style={{ marginBottom: 24 }}>Din kundvagn</h2>
+          <div className="cart-layout">
+            <div>
+              {lines.map(({ product, qty }) => (
+                <div className="cart-line" key={product.id}>
+                  <div
+                    className="cart-line-media"
+                    style={{ background: `linear-gradient(135deg, ${product.gradientFrom}, ${product.gradientTo})` }}
+                  >
+                    {CATEGORY_GLYPH[product.category] || "✨"}
+                  </div>
+                  <div className="cart-line-info">
+                    <div className="cart-line-name">{product.name}</div>
+                    <div className="cart-line-meta">{formatPrice(product.price)} styck</div>
+                    <div className="qty-control" style={{ marginTop: 8, display: "inline-flex" }}>
+                      <button onClick={() => onSetQty(product.id, Math.max(1, qty - 1))}>−</button>
+                      <span>{qty}</span>
+                      <button onClick={() => onSetQty(product.id, qty + 1)}>+</button>
+                    </div>
+                    <div>
+                      <button className="cart-line-remove" onClick={() => onRemove(product.id)}>
+                        Ta bort
+                      </button>
+                    </div>
+                  </div>
+                  <div className="cart-line-price">{formatPrice(product.price * qty)}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="summary-card">
+              <div className="summary-row">
+                <span>Delsumma</span>
+                <span>{formatPrice(subtotal)}</span>
+              </div>
+              <div className="summary-row">
+                <span>Frakt</span>
+                <span>{shipping === 0 ? "Gratis" : formatPrice(shipping)}</span>
+              </div>
+              <div className="summary-row total">
+                <span>Totalt</span>
+                <span>{formatPrice(total)}</span>
+              </div>
+              <button
+                className="btn-primary"
+                style={{ width: "100%", justifyContent: "center", marginTop: 16 }}
+                onClick={() => onCheckout(lines, subtotal, shipping, total)}
+              >
+                Gå till kassan
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function Footer({ settings }) {
+      return (
+        <footer className="site-footer">
+          <div>
+            {settings.shopName} är ett fiktivt varumärke skapat i övningssyfte. Inga riktiga
+            produkter säljs eller skickas från den här sidan. Nikotinprodukter har 18-årsgräns
+            i Sverige.
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <a href="admin.html" style={{ color: "var(--fg-muted)" }}>
+              Admin
+            </a>
+          </div>
+        </footer>
+      );
+    }
+
+    function App() {
+      const [products, setProducts] = useState([]);
+      const [settings, setSettings] = useState({ shopName: "VapeForge", tagline: "", accent: "#ff5fa2", accent2: "#5fd4ff" });
+      const [loading, setLoading] = useState(true);
+      const [page, setPage] = useState("home");
+      const [activeProductId, setActiveProductId] = useState(null);
+      const [cart, setCart] = useState({});
+      const [orderPlaced, setOrderPlaced] = useState(false);
+      const [lastOrder, setLastOrder] = useState(null);
+
+      // Hämtar produkter och inställningar från Supabase när sidan laddas.
+      useEffect(() => {
+        async function load() {
+          const [p, s] = await Promise.all([Backend.getProducts(), Backend.getSettings()]);
+          setProducts(p);
+          setSettings(s);
+          setLoading(false);
+        }
+        load();
+      }, []);
+
+      // Lägger på butikens accentfärger som CSS-variabler, så att
+      // ändringar i admin (Inställningar) syns direkt i gränssnittet.
+      useEffect(() => {
+        document.documentElement.style.setProperty("--accent", settings.accent);
+        document.documentElement.style.setProperty("--accent-2", settings.accent2);
+      }, [settings]);
+
+      function goTo(nextPage) {
+        setOrderPlaced(false);
+        setPage(nextPage);
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+
+      function openProduct(id) {
+        setActiveProductId(id);
+        setPage("product");
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+
+      function addToCart(id, qty) {
+        setCart((prev) => ({ ...prev, [id]: (prev[id] || 0) + qty }));
+      }
+
+      function setQty(id, qty) {
+        setCart((prev) => ({ ...prev, [id]: qty }));
+      }
+
+      function removeFromCart(id) {
+        setCart((prev) => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+      }
+
+      async function checkout(lines, subtotal, shipping, total) {
+        const items = lines.map((l) => ({ id: l.product.id, name: l.product.name, price: l.product.price, qty: l.qty }));
+        const saved = await Backend.addOrder({ items, subtotal, shipping, total });
+        setLastOrder(saved || { id: "?", items, subtotal, shipping, total });
+        setOrderPlaced(true);
+        setCart({});
+      }
+
+      const cartCount = Object.values(cart).reduce((a, b) => a + b, 0);
+
+      if (loading) {
+        return (
+          <div className="wrap" style={{ padding: "80px 0", textAlign: "center", color: "var(--fg-muted)" }}>
+            Laddar butiken…
+          </div>
+        );
+      }
+
+      return (
+        <>
+          <Header page={page} goTo={goTo} cartCount={cartCount} settings={settings} />
+
+          {page === "home" && (
+            <HomePage products={products} settings={settings} goTo={goTo} onOpen={openProduct} onAdd={addToCart} />
+          )}
+          {page === "shop" && <ShopPage products={products} onOpen={openProduct} onAdd={addToCart} />}
+          {page === "product" && (
+            <ProductPage
+              products={products}
+              productId={activeProductId}
+              goTo={goTo}
+              onAdd={addToCart}
+              onOpen={openProduct}
+            />
+          )}
+          {page === "cart" && (
+            <CartPage
+              products={products}
+              cart={cart}
+              onRemove={removeFromCart}
+              onSetQty={setQty}
+              goTo={goTo}
+              onCheckout={checkout}
+              orderPlaced={orderPlaced}
+              lastOrder={lastOrder}
+            />
+          )}
+
+          <Footer settings={settings} />
+        </>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>

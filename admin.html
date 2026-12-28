@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VapeForge — Admin</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="styles.css" />
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+
+  <!-- Supabase JS-bibliotek (pratar med din databas) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+
+  <!-- Datalager — pratar nu med Supabase istället för localStorage -->
+  <script src="supabase-client.js"></script>
+</head>
+<body>
+  <!--
+    ======================================================================
+    OBS — DET HÄR ÄR EN ÖPPEN ADMIN-SIDA, UTAN INLOGGNING.
+    Vem som helst som har länken till admin.html kan ändra produkter,
+    inställningar och se beställningar. Det är okej för en övningssida
+    du kör lokalt, men lägg INTE upp den här filen på en riktig,
+    publik webbserver utan att lägga till inloggning och en riktig
+    backend (se supabase_schema.sql för ett förslag på nästa steg).
+    ======================================================================
+  -->
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react">
+    const { useState, useMemo } = React;
+    const CURRENCY = "kr";
+
+    const CATEGORY_OPTIONS = [
+      { value: "e-liquid", label: "E-vätska" },
+      { value: "kit", label: "Kit" },
+      { value: "accessory", label: "Tillbehör" },
+    ];
+
+    function formatPrice(n) {
+      return `${n} ${CURRENCY}`;
+    }
+
+    function formatDate(iso) {
+      const d = new Date(iso);
+      return d.toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
+    }
+
+    function nextProductId(products) {
+      return products.reduce((max, p) => Math.max(max, p.id), 0) + 1;
+    }
+
+    function emptyProduct(products) {
+      return {
+        id: nextProductId(products),
+        category: "e-liquid",
+        brand: "VapeForge",
+        name: "",
+        tagline: "",
+        description: "",
+        volumeMl: 10,
+        nicotineMg: 10,
+        price: 0,
+        badge: "",
+        gradientFrom: "#ff9472",
+        gradientTo: "#f2709c",
+        rating: 5,
+        reviewCount: 0,
+        inStock: true,
+      };
+    }
+
+    // ====================================================================
+    // SIDOMENY
+    // ====================================================================
+    function Sidebar({ tab, setTab }) {
+      const items = [
+        { key: "dashboard", label: "Översikt" },
+        { key: "products", label: "Produkter" },
+        { key: "orders", label: "Beställningar" },
+        { key: "reviews", label: "Recensioner" },
+        { key: "settings", label: "Inställningar" },
+      ];
+      return (
+        <nav className="admin-sidebar">
+          <div className="admin-brand">
+            <span className="logo-mark" /> VapeForge
+            <span className="admin-brand-sub">Admin</span>
+          </div>
+          {items.map((it) => (
+            <button
+              key={it.key}
+              className={"admin-nav-item" + (tab === it.key ? " active" : "")}
+              onClick={() => setTab(it.key)}
+            >
+              {it.label}
+            </button>
+          ))}
+          <a className="admin-nav-item" href="index.html" style={{ marginTop: "auto" }}>
+            ← Till butiken
+          </a>
+        </nav>
+      );
+    }
+
+    // ====================================================================
+    // ÖVERSIKT / DASHBOARD
+    // ====================================================================
+    function DashboardTab({ products, orders }) {
+      const inStock = products.filter((p) => p.inStock).length;
+      const outOfStock = products.length - inStock;
+      const revenue = orders.reduce((sum, o) => sum + o.total, 0);
+
+      const perCategory = CATEGORY_OPTIONS.map((c) => ({
+        label: c.label,
+        count: products.filter((p) => p.category === c.value).length,
+      }));
+
+      return (
+        <div>
+          <h1 className="admin-title">Översikt</h1>
+          <div className="stat-grid">
+            <div className="stat-card">
+              <span className="stat-label">Produkter</span>
+              <span className="stat-value">{products.length}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">I lager</span>
+              <span className="stat-value">{inStock}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Slut i lager</span>
+              <span className="stat-value">{outOfStock}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Beställningar</span>
+              <span className="stat-value">{orders.length}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Fiktiv omsättning</span>
+              <span className="stat-value">{formatPrice(revenue)}</span>
+            </div>
+          </div>
+
+          <h2 className="admin-subtitle">Produkter per kategori</h2>
+          <div className="bar-list">
+            {perCategory.map((c) => (
+              <div className="bar-row" key={c.label}>
+                <span className="bar-label">{c.label}</span>
+                <div className="bar-track">
+                  <div
+                    className="bar-fill"
+                    style={{ width: `${products.length ? (c.count / products.length) * 100 : 0}%` }}
+                  />
+                </div>
+                <span className="bar-count">{c.count}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // ====================================================================
+    // PRODUKTER — LISTA
+    // ====================================================================
+    function ProductsTab({ products, onEdit, onAdd, onDelete, onReset }) {
+      return (
+        <div>
+          <div className="admin-head-row">
+            <h1 className="admin-title">Produkter</h1>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button className="btn-secondary" onClick={onReset}>
+                Uppdatera listan
+              </button>
+              <button className="btn-primary" onClick={onAdd}>
+                + Lägg till produkt
+              </button>
+            </div>
+          </div>
+
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Namn</th>
+                  <th>Kategori</th>
+                  <th>Pris</th>
+                  <th>Lager</th>
+                  <th>Betyg</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {products.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <div className="table-product-name">{p.name}</div>
+                      <div className="table-product-brand">{p.brand}</div>
+                    </td>
+                    <td>{CATEGORY_OPTIONS.find((c) => c.value === p.category)?.label || p.category}</td>
+                    <td>{formatPrice(p.price)}</td>
+                    <td>
+                      <span className={"stock-badge " + (p.inStock ? "in" : "out")}>
+                        {p.inStock ? "I lager" : "Slut"}
+                      </span>
+                    </td>
+                    <td>★ {p.rating}</td>
+                    <td className="table-actions">
+                      <button className="btn-secondary" onClick={() => onEdit(p)}>
+                        Redigera
+                      </button>
+                      <button className="btn-danger" onClick={() => onDelete(p.id)}>
+                        Ta bort
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    // ====================================================================
+    // PRODUKTER — FORMULÄR (lägg till / redigera)
+    // ====================================================================
+    function ProductForm({ product, isNew, onSave, onCancel }) {
+      const [draft, setDraft] = useState(product);
+
+      function update(field, value) {
+        setDraft((d) => ({ ...d, [field]: value }));
+      }
+
+      function submit(e) {
+        e.preventDefault();
+        onSave(draft);
+      }
+
+      return (
+        <div>
+          <button className="back-link" onClick={onCancel}>
+            ← Tillbaka till produktlistan
+          </button>
+          <h1 className="admin-title">{isNew ? "Lägg till produkt" : `Redigera: ${product.name}`}</h1>
+
+          <form className="admin-form" onSubmit={submit}>
+            <div className="form-grid">
+              <label className="form-field">
+                <span>Namn</span>
+                <input value={draft.name} onChange={(e) => update("name", e.target.value)} required />
+              </label>
+              <label className="form-field">
+                <span>Varumärke</span>
+                <input value={draft.brand} onChange={(e) => update("brand", e.target.value)} required />
+              </label>
+
+              <label className="form-field">
+                <span>Kategori</span>
+                <select value={draft.category} onChange={(e) => update("category", e.target.value)}>
+                  {CATEGORY_OPTIONS.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="form-field">
+                <span>Pris ({CURRENCY})</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={draft.price}
+                  onChange={(e) => update("price", Number(e.target.value))}
+                  required
+                />
+              </label>
+
+              <label className="form-field">
+                <span>Säljrad (tagline)</span>
+                <input value={draft.tagline} onChange={(e) => update("tagline", e.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Etikett (t.ex. "Nyhet")</span>
+                <input value={draft.badge} onChange={(e) => update("badge", e.target.value)} />
+              </label>
+
+              <label className="form-field form-field-wide">
+                <span>Beskrivning</span>
+                <textarea
+                  rows="3"
+                  value={draft.description}
+                  onChange={(e) => update("description", e.target.value)}
+                />
+              </label>
+
+              <label className="form-field">
+                <span>Volym (ml, tomt om ej relevant)</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={draft.volumeMl ?? ""}
+                  onChange={(e) => update("volumeMl", e.target.value === "" ? null : Number(e.target.value))}
+                />
+              </label>
+              <label className="form-field">
+                <span>Nikotinstyrka (mg, tomt om ej relevant)</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={draft.nicotineMg ?? ""}
+                  onChange={(e) => update("nicotineMg", e.target.value === "" ? null : Number(e.target.value))}
+                />
+              </label>
+
+              <label className="form-field">
+                <span>Betyg (0–5)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="5"
+                  step="0.1"
+                  value={draft.rating}
+                  onChange={(e) => update("rating", Number(e.target.value))}
+                />
+              </label>
+              <label className="form-field">
+                <span>Antal recensioner</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={draft.reviewCount}
+                  onChange={(e) => update("reviewCount", Number(e.target.value))}
+                />
+              </label>
+
+              <label className="form-field">
+                <span>Kortfärg, start</span>
+                <input type="color" value={draft.gradientFrom} onChange={(e) => update("gradientFrom", e.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Kortfärg, slut</span>
+                <input type="color" value={draft.gradientTo} onChange={(e) => update("gradientTo", e.target.value)} />
+              </label>
+
+              <label className="form-field form-check">
+                <input type="checkbox" checked={draft.inStock} onChange={(e) => update("inStock", e.target.checked)} />
+                <span>I lager</span>
+              </label>
+            </div>
+
+            <div className="form-actions">
+              <button type="button" className="btn-secondary" onClick={onCancel}>
+                Avbryt
+              </button>
+              <button type="submit" className="btn-primary">
+                Spara produkt
+              </button>
+            </div>
+          </form>
+        </div>
+      );
+    }
+
+    // ====================================================================
+    // BESTÄLLNINGAR
+    // ====================================================================
+    function OrdersTab({ orders, onClear }) {
+      return (
+        <div>
+          <div className="admin-head-row">
+            <h1 className="admin-title">Beställningar</h1>
+            {orders.length > 0 && (
+              <button className="btn-danger" onClick={onClear}>
+                Rensa alla beställningar
+              </button>
+            )}
+          </div>
+
+          {orders.length === 0 ? (
+            <p style={{ color: "var(--fg-muted)" }}>
+              Inga beställningar ännu. De dyker upp här när någon går igenom kassaflödet på butikssidan.
+            </p>
+          ) : (
+            <div className="order-list">
+              {orders.map((o) => (
+                <div className="order-card" key={o.id}>
+                  <div className="order-card-head">
+                    <span>
+                      Order #{o.id} · {formatDate(o.date)}
+                    </span>
+                    <span className="price">{formatPrice(o.total)}</span>
+                  </div>
+                  <ul className="order-items">
+                    {o.items.map((it) => (
+                      <li key={it.id}>
+                        {it.qty} × {it.name} — {formatPrice(it.price * it.qty)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ====================================================================
+    // RECENSIONER (skrivna av besökare på butikssidan)
+    // ====================================================================
+    function ReviewsTab({ products, reviews, onDelete }) {
+      const rows = reviews.map((r) => ({
+        review: r,
+        product: products.find((p) => p.id === r.productId),
+      }));
+
+      return (
+        <div>
+          <h1 className="admin-title">Recensioner från besökare</h1>
+          <p style={{ color: "var(--fg-muted)", marginBottom: 20 }}>
+            Det här är recensioner besökare själva skrivit på produktsidorna — skilt från det
+            fasta betyget ("rating"/"reviewCount") du ställer in i Produkter.
+          </p>
+
+          {rows.length === 0 ? (
+            <p style={{ color: "var(--fg-muted)" }}>Inga recensioner har skrivits än.</p>
+          ) : (
+            <div className="order-list">
+              {rows.map(({ review, product }) => (
+                <div className="order-card" key={review.id}>
+                  <div className="order-card-head">
+                    <span>
+                      {product ? product.name : "(borttagen produkt)"} · {review.name} · {formatDate(review.date)}
+                    </span>
+                    <span className="review-stars">{"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}</span>
+                  </div>
+                  <p style={{ margin: "0 0 10px", color: "var(--fg-muted)" }}>{review.text}</p>
+                  <button className="btn-danger" onClick={() => onDelete(review.id)}>
+                    Ta bort recension
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ====================================================================
+    // INSTÄLLNINGAR
+    // ====================================================================
+    function SettingsTab({ settings, onSave, onReset }) {
+      const [draft, setDraft] = useState(settings);
+
+      function update(field, value) {
+        setDraft((d) => ({ ...d, [field]: value }));
+      }
+
+      function submit(e) {
+        e.preventDefault();
+        onSave(draft);
+      }
+
+      return (
+        <div>
+          <h1 className="admin-title">Butiksinställningar</h1>
+          <form className="admin-form" onSubmit={submit}>
+            <div className="form-grid">
+              <label className="form-field form-field-wide">
+                <span>Butiksnamn</span>
+                <input value={draft.shopName} onChange={(e) => update("shopName", e.target.value)} />
+              </label>
+              <label className="form-field form-field-wide">
+                <span>Slogan</span>
+                <input value={draft.tagline} onChange={(e) => update("tagline", e.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Accentfärg 1 (knappar, priser)</span>
+                <input type="color" value={draft.accent} onChange={(e) => update("accent", e.target.value)} />
+              </label>
+              <label className="form-field">
+                <span>Accentfärg 2 (länkar, highlights)</span>
+                <input type="color" value={draft.accent2} onChange={(e) => update("accent2", e.target.value)} />
+              </label>
+            </div>
+            <div className="form-actions">
+              <button type="button" className="btn-secondary" onClick={onReset}>
+                Återställ till standard
+              </button>
+              <button type="submit" className="btn-primary">
+                Spara inställningar
+              </button>
+            </div>
+          </form>
+        </div>
+      );
+    }
+
+    // ====================================================================
+    // APP
+    // ====================================================================
+    function AdminApp() {
+      const [tab, setTab] = useState("dashboard");
+      const [products, setProducts] = useState([]);
+      const [settings, setSettings] = useState({ shopName: "VapeForge", tagline: "", accent: "#ff5fa2", accent2: "#5fd4ff" });
+      const [orders, setOrders] = useState([]);
+      const [reviews, setReviews] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [editing, setEditing] = useState(null); // null | "new" | product object
+
+      async function loadAll() {
+        setLoading(true);
+        const [p, s, o, r] = await Promise.all([
+          Backend.getProducts(),
+          Backend.getSettings(),
+          Backend.getOrders(),
+          Backend.getAllReviews(),
+        ]);
+        setProducts(p);
+        setSettings(s);
+        setOrders(o);
+        setReviews(r);
+        setLoading(false);
+      }
+
+      useEffect(() => {
+        loadAll();
+      }, []);
+
+      async function saveProduct(draft) {
+        if (editing === "new") {
+          await Backend.addProduct(draft);
+        } else {
+          await Backend.updateProduct(draft);
+        }
+        setProducts(await Backend.getProducts());
+        setEditing(null);
+      }
+
+      async function deleteProduct(id) {
+        if (!window.confirm("Ta bort den här produkten?")) return;
+        await Backend.deleteProduct(id);
+        setProducts(await Backend.getProducts());
+      }
+
+      async function saveSettings(draft) {
+        await Backend.saveSettings(draft);
+        setSettings(await Backend.getSettings());
+      }
+
+      async function resetSettings() {
+        await Backend.resetSettings();
+        setSettings(await Backend.getSettings());
+      }
+
+      async function clearOrders() {
+        if (!window.confirm("Ta bort alla sparade beställningar?")) return;
+        await Backend.clearOrders();
+        setOrders([]);
+      }
+
+      async function deleteReview(reviewId) {
+        if (!window.confirm("Ta bort den här recensionen?")) return;
+        await Backend.deleteReview(reviewId);
+        setReviews(await Backend.getAllReviews());
+      }
+
+      if (loading) {
+        return (
+          <div className="admin-shell">
+            <main className="admin-content" style={{ color: "var(--fg-muted)" }}>
+              Laddar admin…
+            </main>
+          </div>
+        );
+      }
+
+      let content;
+      if (editing) {
+        content = (
+          <ProductForm
+            product={editing === "new" ? emptyProduct(products) : editing}
+            isNew={editing === "new"}
+            onSave={saveProduct}
+            onCancel={() => setEditing(null)}
+          />
+        );
+      } else if (tab === "dashboard") {
+        content = <DashboardTab products={products} orders={orders} />;
+      } else if (tab === "products") {
+        content = (
+          <ProductsTab
+            products={products}
+            onEdit={(p) => setEditing(p)}
+            onAdd={() => setEditing("new")}
+            onDelete={deleteProduct}
+            onReset={loadAll}
+          />
+        );
+      } else if (tab === "orders") {
+        content = <OrdersTab orders={orders} onClear={clearOrders} />;
+      } else if (tab === "reviews") {
+        content = <ReviewsTab products={products} reviews={reviews} onDelete={deleteReview} />;
+      } else if (tab === "settings") {
+        content = <SettingsTab settings={settings} onSave={saveSettings} onReset={resetSettings} />
+      }
+
+      return (
+        <div className="admin-shell">
+          <Sidebar tab={tab} setTab={(t) => { setTab(t); setEditing(null); }} />
+          <main className="admin-content">{content}</main>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<AdminApp />);
+  </script>
+</body>
+</html>
