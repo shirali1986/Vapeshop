@@ -23,6 +23,9 @@
 
   <!-- Datalager — pratar nu med Supabase istället för localStorage -->
   <script src="supabase-client.js"></script>
+
+  <!-- Lösenord för admin-sidan — ändra ditt lösenord i DENNA fil -->
+  <script src="admin-password.js"></script>
 </head>
 <body>
   <!--
@@ -83,7 +86,7 @@
     // ====================================================================
     // SIDOMENY
     // ====================================================================
-    function Sidebar({ tab, setTab }) {
+    function Sidebar({ tab, setTab, onLogout }) {
       const items = [
         { key: "dashboard", label: "Översikt" },
         { key: "products", label: "Produkter" },
@@ -109,6 +112,9 @@
           <a className="admin-nav-item" href="index.html" style={{ marginTop: "auto" }}>
             ← Till butiken
           </a>
+          <button className="admin-nav-item" onClick={onLogout}>
+            Logga ut
+          </button>
         </nav>
       );
     }
@@ -511,7 +517,7 @@
     // ====================================================================
     // APP
     // ====================================================================
-    function AdminApp() {
+    function AdminApp({ onLogout }) {
       const [tab, setTab] = useState("dashboard");
       const [products, setProducts] = useState([]);
       const [settings, setSettings] = useState({ shopName: "VapeForge", tagline: "", accent: "#ff5fa2", accent2: "#5fd4ff" });
@@ -619,14 +625,76 @@
 
       return (
         <div className="admin-shell">
-          <Sidebar tab={tab} setTab={(t) => { setTab(t); setEditing(null); }} />
+          <Sidebar tab={tab} setTab={(t) => { setTab(t); setEditing(null); }} onLogout={onLogout} />
           <main className="admin-content">{content}</main>
         </div>
       );
     }
 
+    // ====================================================================
+    // LÖSENORDSSPÄRR (Lösenordet sätter du i admin-password.js)
+    // ====================================================================
+    // "Upplåst" sparas i sessionStorage, inte localStorage — det betyder
+    // att man slipper skriva in lösenordet igen så länge webbläsarfliken
+    // är öppen, men måste skriva in det på nytt nästa gång man öppnar
+    // sidan (t.ex. efter att ha stängt webbläsaren).
+    const SESSION_KEY = "vapeforge_admin_unlocked";
+
+    function AdminGate() {
+      const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem(SESSION_KEY) === "yes");
+      const [password, setPassword] = useState("");
+      const [error, setError] = useState(false);
+
+      function submit(e) {
+        e.preventDefault();
+        if (password === ADMIN_PASSWORD) {
+          sessionStorage.setItem(SESSION_KEY, "yes");
+          setUnlocked(true);
+          setError(false);
+        } else {
+          setError(true);
+          setPassword("");
+        }
+      }
+
+      function logout() {
+        sessionStorage.removeItem(SESSION_KEY);
+        setUnlocked(false);
+      }
+
+      if (unlocked) {
+        return <AdminApp onLogout={logout} />;
+      }
+
+      return (
+        <div className="admin-login-screen">
+          <form className="admin-login-card" onSubmit={submit}>
+            <div className="admin-brand" style={{ padding: 0, marginBottom: 20 }}>
+              <span className="logo-mark" /> VapeForge
+              <span className="admin-brand-sub">Admin</span>
+            </div>
+            <p style={{ color: "var(--fg-muted)", marginBottom: 16 }}>Ange lösenord för att fortsätta.</p>
+            <input
+              type="password"
+              autoFocus
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setError(false);
+              }}
+              placeholder="Lösenord"
+            />
+            {error && <p className="admin-login-error">Fel lösenord, försök igen.</p>}
+            <button type="submit" className="btn-primary" style={{ width: "100%", justifyContent: "center", marginTop: 14 }}>
+              Logga in
+            </button>
+          </form>
+        </div>
+      );
+    }
+
     const root = ReactDOM.createRoot(document.getElementById("root"));
-    root.render(<AdminApp />);
+    root.render(<AdminGate />);
   </script>
 </body>
 </html>

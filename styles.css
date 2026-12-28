@@ -821,6 +821,40 @@ button {
    ADMIN-SIDA (admin.html)
    ====================================================================== */
 
+.admin-login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.admin-login-card {
+  width: 100%;
+  max-width: 340px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px;
+}
+
+.admin-login-card input[type="password"] {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  font-size: 0.95rem;
+  font-family: inherit;
+}
+
+.admin-login-error {
+  color: #ff8080;
+  font-size: 0.85rem;
+  margin: 10px 0 0;
+}
+
 .admin-shell {
   display: flex;
   min-height: 100vh;
